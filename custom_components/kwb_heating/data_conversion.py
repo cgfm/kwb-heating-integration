@@ -344,9 +344,33 @@ class KWBDataConverter:
             ]
 
             values_lower = [str(v).lower() for v in sorted(values)]
-            return any(sorted(pattern) == values_lower for pattern in boolean_patterns)
+            if not any(sorted(pattern) == values_lower for pattern in boolean_patterns):
+                return False
+
+            # Numeric 0/1 keys only say "two values". The labels decide whether
+            # this is really an on/off switch or a two-way choice such as
+            # "Vorlauftemp. Soll" / "Raumtemp. Soll" or "Winter" / "Sommer".
+            if set(values) == {"0", "1"}:
+                return all(
+                    self._label_is_boolean(value_table[key]) for key in values
+                )
+            return True
 
         return False
+
+    _BOOLEAN_LABELS = frozenset(
+        {
+            "0", "1", "on", "off", "ein", "aus", "yes", "no", "ja", "nein",
+            "true", "false", "enabled", "disabled", "active", "inactive",
+            "aktiv", "inaktiv",
+        }
+    )
+
+    @classmethod
+    def _label_is_boolean(cls, label: Any) -> bool:
+        """Return True if a value table label (str or per-language dict) is on/off-like."""
+        texts = label.values() if isinstance(label, dict) else [label]
+        return all(str(text).strip().lower() in cls._BOOLEAN_LABELS for text in texts)
 
     def get_display_value(self, register: dict, raw_value: int) -> str | None:
         """Get display value from value table if available."""
