@@ -94,6 +94,42 @@ class _FakeEntityRegistry:
         return updated
 
 
+class BooleanValueTableTests(unittest.TestCase):
+    """Two-value tables are switches only when the labels are on/off-like."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        module = _load_module("kwb_boolean_data_conversion", INTEGRATION_ROOT / "data_conversion.py")
+        cls.converter = module.KWBDataConverter(
+            {
+                "onoff_t": {"0": "Off", "1": "On"},
+                "yesno_de_t": {"0": "Nein", "1": "Ja"},
+                "raw_dict_t": {"0": {"de": "Aus", "en": "Off"}, "1": {"de": "Ein", "en": "On"}},
+                "flow_room_t": {"0": "Forward flow temp.", "1": "Room temp."},
+                "season_t": {"0": "Winter", "1": "Summer"},
+                "raw_choice_t": {
+                    "0": {"de": "Vorlauftemp. Soll", "en": "Forward flow temp."},
+                    "1": {"de": "Raumtemp. Soll", "en": "Room temp."},
+                },
+                "named_t": {"off": "Off", "on": "On"},
+                "three_t": {"0": "A", "1": "B", "2": "C"},
+            }
+        )
+
+    def _is_boolean(self, table: str) -> bool:
+        return self.converter.is_boolean_value_table({"unit_value_table": table})
+
+    def test_on_off_and_yes_no_labels_stay_switches(self) -> None:
+        for table in ("onoff_t", "yesno_de_t", "raw_dict_t", "named_t"):
+            with self.subTest(table=table):
+                self.assertTrue(self._is_boolean(table))
+
+    def test_two_way_choices_become_selects(self) -> None:
+        for table in ("flow_room_t", "season_t", "raw_choice_t", "three_t"):
+            with self.subTest(table=table):
+                self.assertFalse(self._is_boolean(table))
+
+
 class NumberBoundsTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
