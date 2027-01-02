@@ -182,6 +182,28 @@ class FuelSplitTrackerTests(unittest.TestCase):
         self.assertEqual(1, tracker.state.source_reset_count)
         self.assertEqual(sorted(observations), observations)
 
+    def test_transient_zero_does_not_recount_whole_counter(self) -> None:
+        tracker, coordinator, _store, clock = self.make_tracker(12345.0, 2)
+        self.advance(coordinator, clock, 0.0, 2)
+        self.assertEqual(12345.0, tracker.state.last_source_total_kwh)
+        self.advance(coordinator, clock, 12345.4, 2)
+        self.assertAlmostEqual(0.4, tracker.pellet_kwh)
+        self.assertEqual(0, tracker.unattributed_kwh)
+        self.assertEqual(0, tracker.log_wood_kwh)
+        self.assertEqual(0, tracker.state.source_reset_count)
+
+    def test_repeated_zero_then_recovery_is_still_transient(self) -> None:
+        tracker, coordinator, _store, clock = self.make_tracker(5000.0, 1)
+        for _ in range(3):
+            self.advance(coordinator, clock, 0.0, 1)
+        self.advance(coordinator, clock, 5000.2, 1)
+        # Only the real 0.2 kWh is counted (as unattributed: the observation
+        # gap during the zeros is long), never the whole 5000 kWh.
+        self.assertAlmostEqual(
+            0.2, tracker.log_wood_kwh + tracker.pellet_kwh + tracker.unattributed_kwh
+        )
+        self.assertEqual(0, tracker.state.source_reset_count)
+
     def test_invalid_source_total_does_not_corrupt_baseline(self) -> None:
         tracker, coordinator, _store, clock = self.make_tracker(100.0, 2)
         for invalid in (None, "bad", float("nan"), float("inf")):

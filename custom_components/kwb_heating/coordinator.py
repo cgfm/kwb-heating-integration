@@ -40,6 +40,7 @@ from .modbus_client import KWBModbusClient
 from .async_modular_register_manager import AsyncModularRegisterManager
 from .version_manager import VersionManager
 from .language_manager import LanguageManager
+from .counter_guard import CounterGuard, is_cumulative_counter
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -67,6 +68,9 @@ class KWBDataUpdateCoordinator(DataUpdateCoordinator):
         self.host = entry.data.get(CONF_HOST)
         self.port = entry.data.get(CONF_PORT, DEFAULT_PORT)
         self.slave_id = entry.data.get(CONF_SLAVE_ID, 1)
+
+        # Holds back single zero readings of cumulative counters until confirmed
+        self._counter_guard = CounterGuard()
 
         # Merge data and options for complete configuration. Options take
         # precedence so that changes made via the options flow (e.g. access
@@ -280,9 +284,18 @@ class KWBDataUpdateCoordinator(DataUpdateCoordinator):
             for register in self._registers:
                 address = register["starting_address"]
                 if address in register_data:
-                    processed_data[address] = self._process_register_value(
+                    processed = self._process_register_value(
                         register, register_data[address]
                     )
+                    if is_cumulative_counter(register):
+                        processed = self._counter_guard.filter(address, processed)
+                        if processed is None:
+                            _LOGGER.debug(
+                                "Ignoring 0 reading of counter %s (%d) until confirmed",
+                                register.get("parameter") or register["name"], address,
+                            )
+                            continue
+                    processed_data[address] = processed
                 else:
                     _LOGGER.debug("No data for register %d (%s)", address, register["name"])
             

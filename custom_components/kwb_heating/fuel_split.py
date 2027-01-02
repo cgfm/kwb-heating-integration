@@ -159,6 +159,9 @@ class FuelSplitTracker:
         self._last_persist_request_at: datetime | None = None
         self._initialized = False
         self._shutdown = False
+        # Last good total seen before a 0 reading; the 0 is held back until the
+        # next observation shows whether it was a transient startup value.
+        self._pending_zero_from: float | None = None
 
     @property
     def pellet_kwh(self) -> float:
@@ -252,6 +255,33 @@ class FuelSplitTracker:
             self.state.source_total_at_start = current_total
             self._state_changed(now)
             return
+
+        # A 0 while the counter was well above 0 is usually a transient value
+        # (e.g. registers not populated yet right after a restart), not a
+        # real reset. Do not move the baseline to 0 for it: the next real
+        # reading would otherwise look like the whole counter was just earned.
+        if current_total == 0 and previous_total > 0:
+            if self._pending_zero_from is None:
+                self._pending_zero_from = previous_total
+                _LOGGER.warning(
+                    "KWB combined heat counter reported 0 (was %s); holding "
+                    "baseline until the next reading",
+                    previous_total,
+                )
+            return
+        if self._pending_zero_from is not None:
+            pending_from = self._pending_zero_from
+            self._pending_zero_from = None
+            if current_total < pending_from:
+                # Still lower than before the 0: a genuine counter reset.
+                self.state.source_reset_count += 1
+                _LOGGER.warning(
+                    "KWB combined heat counter reset from %s to %s; derived "
+                    "fuel totals remain unchanged",
+                    pending_from,
+                    current_total,
+                )
+                previous_total = 0.0
 
         delta = current_total - previous_total
         if delta < 0:
